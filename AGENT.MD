@@ -37,28 +37,84 @@ Sistem memiliki dua *role* utama yang diatur ketat:
 - **Sesi Absensi**: Buka sesi (otomatis *generate* QR unik), atur durasi (maksimal 15 menit).
 - **Kehadiran**: Pencatatan data otomatis pasca-validasi *scan*, rekapitulasi per sesi.
 
-### 3.4 REST API Integration
-Aplikasi menyediakan *endpoint* REST JSON untuk jembatan integrasi logika backend dan pemindaian:
-- `GET /api/mahasiswa` : Mengambil daftar seluruh data mahasiswa.
-- `GET /api/absensi` : Mengambil data rekapitulasi kehadiran.
-- `POST /api/absensi` : Menerima data hasil *scan* QR Code dari *client* untuk divalidasi waktu dan tokennya.
+### 3.4 REST API Integration & Database Architecture
+Aplikasi menyediakan *endpoint* REST JSON yang terhubung dengan arsitektur database terpusat:
+- **Tabel Basis Data**:
+  - `users`: Menyimpan kredensial (`role`: admin/mahasiswa, `npm`).
+  - `sesi_absensis`: Sesi per kelas (`qr_token`, `is_active`, `expires_at` untuk validasi waktu).
+  - `kehadirans`: Riwayat kehadiran (`waktu_scan`, `status`: hadir/terlambat/invalid).
 
-### 3.5 Halaman "About Us"
-Menampilkan profil tim (Kelompok 5) dengan layout grid *editorial/asimetris* yang estetis:
-- **Sayyid Ashhabussnan**: Project Leader & Integrator.
-- **Fikri Karunia Agra Sutardi**: Backend Developer.
-- **Nasrul Fawzi**: Frontend Developer.
-- **Wildan Wibowo**: QA & Tester.
+- **Endpoints**:
+  - `GET /api/mahasiswa` : Mengambil daftar seluruh data mahasiswa.
+  - `GET /api/absensi` : Mengambil data rekapitulasi kehadiran (eager-loaded dengan nama mahasiswa).
+  - `POST /api/absensi` : Endpoint kritikal anti-kecurangan. Menerima `qr_token` dan `mahasiswa_id`. Memvalidasi apakah sesi ada, aktif, dan membandingkan waktu server `now()` dengan `expires_at`. Jika waktu lewat, mengembalikan error 400. Jika valid, mencatat `status` sebagai 'hadir'.
+
+### 3.5 Pembagian Tugas (Jobdesk) Tim
+
+**🏗️ Team A: The Engine (Sayyid & Nasrul)**
+*Primary Focus: Data Integrity, Logic, and System Plumbing.*
+Team A is responsible for the "invisible" part of the app—the parts that make it secure, fast, and functional.
+
+- **Database & Models:**
+  - *The Task:* Building the architectural foundation using Laravel Migrations.
+  - *The Detail:* You define the Eloquent Relationships. For example, setting up the User model to distinguish between a Dosen and a Mahasiswa, and ensuring a SesiAbsensi "belongs to" a specific Dosen. This ensures that data doesn't get "lost" or orphaned.
+- **The "Brain" (QR Validation & Anti-Cheat):**
+  - *The Task:* Coding the core business logic.
+  - *The Detail:* This is where you earn the 50% Complexity grade. You will write the server-side logic that compares the `created_at` timestamp of a QR token with the `now()` timestamp of the student's scan. If the difference is > 15 minutes, the "Brain" must automatically trigger a 400 Error.
+- **Inertia Bridge:**
+  - *The Task:* Managing the data hand-off.
+  - *The Detail:* Using `Inertia::render()` in the controllers to "prop" data into Svelte. Team A decides exactly what information (e.g., student NPM, session status) is available to Team B’s components.
+- **REST API:**
+  - *The Task:* Building JSON endpoints.
+  - *The Detail:* Creating the routes in `api.php` that allow the scanner to send POST requests. These endpoints must be secure and return consistent JSON responses for Team B to handle.
+
+**🎨 Team B: The Interface (Fikri & Wildan)**
+*Primary Focus: User Experience, Visual Fidelity, and Design System.*
+Team B is responsible for the "Face" of the project. You ensure the app feels like a premium, high-trust institutional tool.
+
+- **Svelte Components:**
+  - *The Task:* Building the interactive building blocks.
+  - *The Detail:* Using Svelte 5 Runes (`$state`, `$props`) to build reactive pages. You are responsible for the `Login.svelte`, `Dashboard.svelte`, and the `Scanner.svelte` files. Your goal is a Single-Page Application (SPA) feel where transitions are instant.
+- **Tailwind 4 Styling:**
+  - *The Task:* Implementing the "Academic Precision" Design System.
+  - *The Detail:* Strictly following `DESIGN.md`. You aren't just "making it look good"; you are ensuring every border is exactly 1px, every primary color is Navy `#1B3A6B`, and the typography uses Public Sans with the correct tracking.
+- **User Flow & Responsiveness:**
+  - *The Task:* Managing the "Client-Side" experience.
+  - *The Detail:* Handling how the UI reacts when an error occurs (e.g., showing a red toast notification when a scan fails). You ensure the Admin Dashboard looks powerful on desktop, while the Scanner is perfectly optimized for one-handed mobile use.
+- **Assets & Micro-interactions:**
+  - *The Task:* Polish and Branding.
+  - *The Detail:* Integrating Lucide-Svelte icons and adding subtle animations. For example, making the QR Code container "pulse" when a session is active, or adding a smooth fade-in to the attendance table rows.
 
 ## 4. Stack Teknologi & Eksekusi Implementasi
-- **Backend**: PHP 8.x + Laravel
-- **Frontend**: Svelte + Bootstrap 5 (Dikustomisasi dengan CSS *override* untuk mencapai panduan visual Awwwards/Framer, serta menggunakan librari animasi Framer Motion `motion`).
+- **Backend**: PHP 8.x + Laravel 13
+- **Frontend**: Svelte 5 + Tailwind CSS 4 + Inertia.js.
+  - Svelte 5 mengadopsi sintaks `Runes` (`$state`, `$derived`) dan *snippets* (`{@render children()}`, `{#snippet statusBadge(status)}`).
+  - `Welcome.svelte` dirancang dengan pendekatan *Editorial Layout* dan efek *Parallax*.
+  - `Auth/Login.svelte` mengadopsi 50/50 split layout yang elegan, memanfaatkan Svelte 5 `$state` untuk interaktivitas form dan role selection.
+  - `AdminLayout.svelte` mengusung *glassmorphic sidebar* yang dapat di-*collapse*, serta *floating topbar*.
+  - `Dashboard.svelte` memiliki *Stats Grid* 4 kolom berlapis efek *glassmorphism* tebal, tabel 'Aktivitas Terkini' tanpa *border* konvensional, dan kontainer QR *Session* dengan animasi *pulsing radial gradient*.
 - **Library Inti**: 
-  - `motion` (Framer's vanilla JS untuk animasi *parallax*, *scroll*, dan *micro-interactions*)
+  - `motion` (Animasi transisi UI, Parallax)
+  - `lucide-svelte` (Ikon UI minimalis & sleek untuk Dashboard)
   - `simplesoftwareio/simple-qrcode` (Pembuat QR)
   - `html5-qrcode` (Integrasi Kamera Browser)
 - **Version Control**: GitHub
 
 ---
 > **Catatan Teknis AI Agent:** 
-> Saat men-generate komponen Svelte atau aset CSS, **jangan gunakan utility class Bootstrap biasa secara mentah jika itu merusak estetika**. Tambahkan kustomisasi CSS variabel untuk merealisasikan *glassmorphism* (contoh kelas kustom: `.glass-card`) dan gunakan *library* `motion` di dalam blok `<script>` Svelte (`onMount`) untuk menerapkan transisi Framer agar UI akhir benar-benar memukau dan terasa premium.
+> Saat men-generate komponen Svelte atau aset CSS, **gunakan Tailwind 4 utilities secara ekstensif**. Terapkan *glassmorphism* menggunakan kombinasi kelas Tailwind seperti `bg-white/30 backdrop-blur-xl border border-white/20 shadow-2xl`, dan gunakan *library* `motion` di dalam blok `<script>` Svelte (`onMount`) untuk menerapkan transisi Framer agar UI akhir benar-benar memukau dan terasa premium. Hindari CSS mentah kecuali sangat diperlukan, prioritaskan Tailwind 4 `@theme` di `app.css`.
+
+## 5. Log Perubahan & Penyelesaian Masalah (Troubleshooting History)
+Selama fase awal pengembangan (Setup & Authentication), beberapa masalah kritis terkait integrasi Svelte 5, Inertia, dan Tailwind telah berhasil diselesaikan:
+
+1. **Vite `.vue` Import Analysis Error**: Terjadi *crash* karena Vite mencoba mem-parsing sintaks Svelte sebagai Vue. Diselesaikan dengan memperbarui konfigurasi `@vite` di `app.blade.php` agar secara eksklusif menargetkan file `.svelte`.
+2. **Inertia Component Resolution (`Cannot read properties of null`)**: Mengganti modul impor dinamis standar di `app.js` dengan fungsi pembantu `resolvePageComponent` dari `laravel-vite-plugin/inertia-helpers` untuk memastikan Svelte component ter-load dengan benar.
+3. **Svelte 5 Runes vs Svelte Stores (`store_invalid_shape`)**: 
+   - Inertia v3 dengan adapter Svelte 5 tidak lagi menggunakan pola Svelte Store (`$page`, `$form`). 
+   - Diselesaikan dengan menghapus prefix `$` di seluruh komponen (seperti pada objek `page` di Layout, dan objek `form` dari `useForm` di Login).
+4. **Tailwind Configuration (Unstyled Pages)**: Memperbarui `tailwind.config.js` untuk memindai file `.svelte` dan menginjeksi seluruh tema *Academic Precision* (Custom colors, font family "Public Sans", dan standar spacing) karena Tailwind versi ini belum memindainya secara otomatis dari `code.html`.
+5. **Autentikasi & Database Mismatch**: 
+   - Awalnya gagal login karena database SQLite di-reset atau karena absennya akun penguji.
+   - Mengalihkan fokus pada pembuatan halaman `Auth/Register.svelte` dengan field khusus `NPM`.
+   - Mengubah rute pendaftaran di `RegisteredUserController.php` untuk memvalidasi kolom NPM dan otomatis mendaftarkan *user* dengan *role* 'mahasiswa'.
+   - Menyediakan script dump (`phpmyadmin-schema.sql`) untuk memudahkan migrasi ke database MySQL di lingkungan server lokal (Laragon).
